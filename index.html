@@ -1,0 +1,644 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="可交互的 3D 魔方教程：不背公式，用“移开、插入、归位”一个想法把魔方拧回来。">
+<style>html { padding: env(safe-area-inset-top, 0px) 0 env(safe-area-inset-bottom, 0px); } body { margin: 0; } [hidden] { display: none !important; }</style>
+<title>不背公式解魔方</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&display=swap">
+<style>
+/* Layout: one screen. The cube stays in view on top, the player sits under it, the lesson text scrolls below. Wide screens put the text beside the cube. */
+:root {
+  --bg: #eceef2; --surface: #ffffff; --ink: #151a22; --muted: #566070; --line: #d3d8e0;
+  --accent: #17794a; --accent-ink: #ffffff; --stage: #dde2ea; --floor: rgba(21, 26, 34, .16);
+  --plastic: #14161a; --key: #f6f7f9; --mark: #fff3b0;
+  --cY: #ffd60a; --cW: #f7f7f2; --cG: #1faa59; --cB: #2a6fdb; --cR: #d93a34; --cO: #ff8c1a; --cN: #8b93a1;
+  --text: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --gl: max(16px, env(safe-area-inset-left, 0px)); --gr: max(16px, env(safe-area-inset-right, 0px));
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f1318; --surface: #181d24; --ink: #e9edf2; --muted: #9aa4b2; --line: #2b323d;
+    --accent: #3ecf85; --accent-ink: #06210f; --stage: #1c232d; --floor: rgba(0, 0, 0, .45);
+    --plastic: #07090c; --key: #212833; --mark: #3d3610; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f1318; --surface: #181d24; --ink: #e9edf2; --muted: #9aa4b2; --line: #2b323d;
+  --accent: #3ecf85; --accent-ink: #06210f; --stage: #1c232d; --floor: rgba(0, 0, 0, .45);
+  --plastic: #07090c; --key: #212833; --mark: #3d3610; color-scheme: dark;
+}
+html, body { height: 100%; }
+body { background: var(--bg); color: var(--ink); font: 16px/1.75 var(--text); overflow: hidden; caret-color: var(--accent); }
+* { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+::selection { background: var(--cY); color: #151a22; }
+button { font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+svg.ic { width: 14px; height: 14px; fill: currentColor; vertical-align: -2px; margin-right: 6px; }
+
+.app { height: 100%; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(180px, 34%) auto minmax(0, 1fr); grid-template-areas: "top" "stage" "deck" "panel"; }
+.top { grid-area: top; display: flex; align-items: center; gap: 8px; padding-block: 8px; padding-left: var(--gl); padding-right: var(--gr); }
+.top .where { flex: 1; min-width: 0; font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.top .where b { color: var(--ink); font-family: var(--mono); font-weight: 700; margin-right: 8px; font-variant-numeric: tabular-nums; }
+.ghost { border: 1px solid var(--line); background: var(--surface); border-radius: 8px; padding: 4px 12px; font-size: 14px; min-height: 36px; }
+.ghost:hover:not(:disabled), .ctrl button:hover:not(:disabled), .padrow button:hover, .keys button:hover, .toc li button:hover { border-color: var(--muted); }
+.ghost:disabled { opacity: .35; cursor: default; }
+.top .arrow { width: 40px; min-height: 36px; padding: 0; display: grid; place-items: center; }
+.top .arrow svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.bar { position: absolute; left: 0; right: 0; top: env(safe-area-inset-top, 0px); height: 3px; background: var(--line); }
+.bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .3s; }
+
+.stage { grid-area: stage; position: relative; overflow: hidden; background: radial-gradient(60% 16% at 50% 88%, var(--floor), transparent 70%), var(--stage); touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; }
+.stage:active { cursor: grabbing; }
+.scene, .cubie { position: absolute; width: 0; height: 0; transform-style: preserve-3d; }
+.scene { left: 50%; top: 44%; transition: transform .5s cubic-bezier(.16, 1, .3, 1); }
+.f { position: absolute; width: 60px; height: 60px; left: -30px; top: -30px; background: var(--plastic); border-radius: 4px; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
+.f i { position: absolute; inset: 4px; border-radius: 7px; background: var(--c); transition: background .25s; }
+.cubie.dim .f i { background: color-mix(in srgb, var(--c) 22%, #7b8494); opacity: .5; }
+.cap { position: absolute; left: var(--gl); right: var(--gr); bottom: 8px; display: flex; align-items: baseline; justify-content: center; gap: 10px; pointer-events: none; font-size: 14px; color: var(--muted); min-height: 28px; }
+.cap b { font: 700 22px/1 var(--mono); color: var(--ink); }
+.cap.win { color: var(--accent); font-weight: 700; font-size: 16px; }
+.stage .ghost { position: absolute; top: 8px; right: var(--gr); font-size: 12px; min-height: 30px; padding: 2px 10px; }
+
+.deck { grid-area: deck; display: flex; flex-direction: column; gap: 8px; padding-block: 10px; padding-left: var(--gl); padding-right: var(--gr); background: var(--surface); border-block: 1px solid var(--line); min-width: 0; }
+.tabs { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+.tabs::-webkit-scrollbar { display: none; }
+.tabs button { flex: none; border: 1px solid var(--line); background: transparent; border-radius: 999px; padding: 2px 12px; font-size: 13px; min-height: 32px; color: var(--muted); }
+.tabs button[aria-selected="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.chips { display: flex; flex-wrap: wrap; gap: 4px 10px; max-height: 76px; overflow-y: auto; }
+.chips span { display: flex; flex-wrap: wrap; gap: 3px; border-radius: 6px; }
+.chips span.now { background: var(--mark); box-shadow: 0 0 0 3px var(--mark); }
+.chip { font: 500 13px/1 var(--mono); min-width: 26px; padding: 6px 4px 5px; text-align: center; border-radius: 5px; background: var(--key); border: 1px solid var(--line); border-bottom: 3px solid var(--c); color: var(--muted); }
+.chip.done { color: var(--ink); background: color-mix(in srgb, var(--accent) 14%, var(--key)); }
+.chip.cur { color: var(--accent-ink); background: var(--accent); border-color: var(--accent); border-bottom-color: var(--c); font-weight: 700; }
+.note { margin: 0; font-size: 15px; line-height: 1.55; min-height: 3.1em; color: var(--ink); }
+.ctrl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 1.5fr); gap: 6px; }
+.ctrl button { min-height: 44px; border-radius: 10px; border: 1px solid var(--line); background: var(--key); font-size: 14px; white-space: nowrap; padding: 0 4px; }
+.ctrl .play { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
+.ctrl button:disabled { opacity: .4; cursor: default; }
+.ctrl.solo { grid-template-columns: minmax(0, 1fr); }
+.ctrl.solo button:not(.play) { display: none; }
+.ctrl .play { overflow: hidden; text-overflow: ellipsis; }
+
+.panel { grid-area: panel; overflow-y: auto; padding-block: 16px 24px; padding-left: var(--gl); padding-right: var(--gr); min-width: 0; -webkit-overflow-scrolling: touch; }
+.panel > * { max-width: 560px; margin-inline: auto; }
+.panel h1 { font-size: 22px; line-height: 1.3; margin: 0 auto 10px; text-wrap: balance; }
+.panel p, .panel ul, .panel ol { margin: 0 auto 12px; }
+.panel ul, .panel ol { padding-left: 1.3em; }
+.panel li { margin-bottom: 4px; }
+.panel .lead { font-size: 17px; }
+.panel .goal { padding: 8px 12px; background: var(--mark); border-radius: 8px; font-weight: 700; }
+.panel code { font: 500 .88em var(--mono); background: var(--surface); border: 1px solid var(--line); border-radius: 5px; padding: 1px 5px; white-space: nowrap; }
+.panel pre { font: 500 13px/1.7 var(--mono); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0 auto 12px; user-select: all; -webkit-user-select: all; }
+.panel small { color: var(--muted); font-size: 13px; line-height: 1.6; display: block; }
+.panel a { color: var(--accent); text-underline-offset: 3px; }
+.legend { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 6px; list-style: none; padding: 0 !important; }
+.legend li { display: flex; align-items: center; gap: 8px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; margin: 0; font-size: 14px; }
+.legend b { font: 700 16px var(--mono); border-bottom: 3px solid var(--c); min-width: 1.2em; text-align: center; }
+.pad { border-top: 1px dashed var(--line); padding-top: 14px; margin-top: 18px; }
+.pad.first { border: 0; padding-top: 0; margin: 0 auto 16px; }
+.pad h2 { font-size: 14px; margin: 0 0 8px; color: var(--muted); font-weight: 400; }
+.keys { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; }
+.keys button { font: 700 15px var(--mono); min-height: 44px; border-radius: 8px; background: var(--key); border: 1px solid var(--line); border-bottom: 4px solid var(--c); padding: 0; }
+.keys button:active { transform: translateY(2px); border-bottom-width: 2px; }
+.padrow { display: flex; gap: 6px; margin-top: 8px; }
+.padrow button { flex: 1; min-height: 40px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); font-size: 14px; }
+
+.onward { display: block; width: 100%; min-height: 48px; margin-top: 20px; border-radius: 12px; border: 1px solid var(--ink); background: var(--ink); color: var(--bg); font-size: 15px; font-weight: 700; padding: 8px 12px; }
+
+.toc { position: fixed; inset: 0; z-index: 20; background: var(--bg); overflow-y: auto; padding: calc(env(safe-area-inset-top, 0px) + 12px) var(--gr) calc(env(safe-area-inset-bottom, 0px) + 24px) var(--gl); }
+.toc header { display: flex; justify-content: space-between; align-items: center; max-width: 34em; margin: 0 auto 8px; }
+.toc h2 { font-size: 18px; margin: 0; }
+.toc h3 { font-size: 13px; color: var(--muted); font-weight: 400; max-width: 34em; margin: 16px auto 6px; letter-spacing: .08em; }
+.toc ol { list-style: none; padding: 0; margin: 0 auto; max-width: 34em; display: flex; flex-direction: column; gap: 4px; }
+.toc li button { width: 100%; text-align: left; display: flex; gap: 12px; align-items: baseline; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); font-size: 15px; }
+.toc li button b { font: 700 13px var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; }
+.toc li button[aria-current="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.toc li button[aria-current="true"] b { color: inherit; }
+
+@media (min-width: 900px) {
+  .app { grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; grid-template-areas: "top top" "stage panel" "deck panel"; }
+  .deck, .stage { border-right: 1px solid var(--line); }
+  .panel { padding-block: 28px 40px; padding-left: 32px; padding-right: max(32px, env(safe-area-inset-right, 0px)); }
+  .panel h1 { font-size: 28px; }
+  .chips { max-height: none; }
+}
+@media (prefers-reduced-motion: reduce) { .scene, .bar i, .f i { transition: none; } }
+</style>
+</head>
+<body>
+
+<div class="app">
+  <header class="top">
+    <div class="bar"><i id="barFill"></i></div>
+    <button class="ghost" id="tocBtn" type="button">目录</button>
+    <div class="where"><b id="count"></b><span id="chap"></span></div>
+    <button class="ghost arrow" id="prev" type="button" aria-label="上一课"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3 5 8l5 5"/></svg></button>
+    <button class="ghost arrow" id="next" type="button" aria-label="下一课"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5"/></svg></button>
+  </header>
+  <section class="stage" id="stage" aria-label="三维魔方，可以拖动换角度">
+    <div class="scene" id="scene"></div>
+    <button class="ghost" id="viewBtn" type="button">视角复位</button>
+    <div class="cap" id="cap" aria-live="polite"></div>
+  </section>
+  <section class="deck" id="deck">
+    <div class="tabs" id="tabs" role="tablist"></div>
+    <div class="chips" id="chips"></div>
+    <p class="note" id="note" aria-live="polite"></p>
+    <div class="ctrl" id="ctrl">
+      <button type="button" id="bReset">重来</button>
+      <button type="button" id="bBack">退一下</button>
+      <button type="button" id="bStep">转一下</button>
+      <button type="button" id="bPlay" class="play">播放</button>
+    </div>
+  </section>
+  <main class="panel" id="panel"></main>
+</div>
+<div class="toc" id="toc" hidden></div>
+
+<script id="logic">
+// ---------- Cube model. x = right, y = up, z = front. One cubie = home, pos, m (columns = images of the axes). ----------
+const MOVES = { R: [0, 1, -1], L: [0, -1, 1], M: [0, 0, 1], U: [1, 1, -1], D: [1, -1, 1], F: [2, 1, -1], B: [2, -1, 1] };
+function rot(v, axis, q) {
+  let [x, y, z] = v;
+  for (let k = ((q % 4) + 4) % 4; k > 0; k--) {
+    if (axis === 0) [y, z] = [-z, y];
+    else if (axis === 1) [x, z] = [z, -x];
+    else [x, y] = [-y, x];
+  }
+  return [x, y, z];
+}
+function newCube() {
+  const cs = [];
+  for (let x = -1; x <= 1; x++) for (let y = -1; y <= 1; y++) for (let z = -1; z <= 1; z++) {
+    if (x || y || z) cs.push({ home: [x, y, z], pos: [x, y, z], m: [[1, 0, 0], [0, 1, 0], [0, 0, 1]] });
+  }
+  return cs;
+}
+function parse(s) {
+  const out = [], re = /([RLUDFBM])(2|')?/g;
+  let t;
+  while ((t = re.exec(s))) out.push({ f: t[1], n: t[2] === '2' ? 2 : t[2] ? -1 : 1 });
+  return out;
+}
+function turn(cs, mv) {
+  const [axis, layer, dir] = MOVES[mv.f];
+  for (const c of cs) {
+    if (c.pos[axis] !== layer) continue;
+    c.pos = rot(c.pos, axis, dir * mv.n);
+    c.m = c.m.map(col => rot(col, axis, dir * mv.n));
+  }
+}
+function run(cs, s) { for (const mv of parse(s)) turn(cs, mv); return cs; }
+// A centre has no visible twist, so only its place counts.
+function home(c) {
+  if (c.pos.join() !== c.home.join()) return false;
+  return c.home.filter(v => v).length === 1 || c.m.join() === '1,0,0,0,1,0,0,0,1';
+}
+
+// ---------- Lessons ----------
+const SCR = "F' D2 F' U F' U2 F' L R F U2 F2 D' R L D L B R D'";
+const A1 = "R U' L' U R' U' L U", A2 = "L' U R U' L U R' U'", JP = "R U2 R' U' R U2 L' U R' U' L";
+const V0 = [-34, -26], VL = [36, -24], VT = [-30, -50], VM = [-26, -38];
+const kind = n => h => h.filter(v => v).length === n;
+const pick = (...list) => h => list.includes(h.join());
+const any = (...fs) => h => fs.some(f => f(h));
+const LB = pick('-1,-1,0', '-1,0,-1', '-1,0,1', '-1,-1,1', '-1,-1,-1', '-1,0,0');
+const RB = pick('1,-1,0', '1,0,-1', '1,0,1', '1,-1,1', '1,-1,-1', '1,0,0');
+const UC = h => h[1] === 1 && h[0] !== 0 && h[2] !== 0;
+const SIX = h => (h[0] === 0 && (h[1] !== 0 || h[2] !== 0)) || h.join() === '-1,1,0' || h.join() === '1,1,0';
+
+// The real solve of SCR, in order. Each demo starts where the one before it ended.
+const P = {
+  lb1: [["F'", '白红棱现在在顶层前面。正面逆时针一转，它到了左前。'], ["L", '左层往下拉，它落到左边底部：白色朝下，红色朝左。桥墩立住了。']],
+  lb2: [["M2", '红蓝棱在顶层后面，红蓝白角在左下前。中间层转半圈，把棱送到底层前面，和角挨在一起，凑成一对。'], ["F2", '正面转半圈，这一对翻到顶层。'], ["U2", '顶层转半圈，把这一对送到后面。'], ["B", '背面一转，这一对落进左后。左桥的后半边好了。']],
+  lb3: [["U", '红绿棱在顶层左边，先拨到后面等着。'], ["R'", '红绿白角在右下后。右层一转，把它带到顶层，正好贴上棱，凑成一对。'], ["U2", '这一对转到前面。'], ["F'", '正面逆时针一转，这一对落进左前。左桥完成。']],
+  rb1: [["U", '白橙棱在顶层右边，先拨到前面。'], ["F", '移开：正面一转，白橙棱到了右前。左桥的前半边也被带走了，别慌。'], ["R'", '插入：右层往下拉，白橙棱落到右边底部。'], ["F'", '归位：正面转回来，左桥原样回家。']],
+  rb2: [["U2 M", '橙蓝棱在顶层后面。先转到前面，再让中间层把它带到底下藏好。'], ["R' U R", '橙蓝白角已经在右下后，但是歪的。移开、换位、归位，把它请到顶层。'], ["U M'", '角拨到右前，中间层把棱推上来，正好贴在角旁边，凑成一对。'], ["U", '这一对先拨到左边，给右层让路。'], ["R' U2 R", '移开、插入、归位：右层转开，一对转过来，右层转回去。右桥后半边好了。']],
+  rb3: [["U F' U F", '橙绿棱卡在右前，但是装反了。用“移开、换位、归位”把它请到顶层。'], ["U' M'", '顶层和中间层各动一下，让棱贴到橙绿白角旁边，凑成一对。'], ["U", '这一对拨到右边。'], ["F' U F", '移开、插入、归位：这一对落进右前。两座桥都搭好了。']],
+  co: [["U", '现在顶上有 2 个角黄色朝上。先把一个黄色没朝上的角拨到左前，轮换时这个位置不动。'], [A1, '三角轮换一次。做完只剩左后 1 个角黄色朝上。'], ["U2", '把这个角转到右前。镜像版不动的就是右前。'], [A2, '镜像轮换一次。四个角全部黄色朝上。']],
+  cp: [["U2", '看角的侧面颜色。顶层转半圈，左边两个角就和桥对上了，只剩右边两个要互换。'], ["R U2 R' U' R", '前半段：把一对方块搬到安全的地方，腾出位置。'], ["U2 L' U R' U' L", '后半段：用三角轮换的思路换掉两个角。四个角全部归位。']],
+  eo: [["M", '先对齐中心：中间层拉一下，白、黄中心回到上下（现在白在上，没关系，最后会翻回来）。数一数：4 块坏棱，顶层前后 2 块，底层 2 块。'], ["U M' U2 M", '2 上 2 下凑不成箭头。顶层拨一下，再做“上、半圈、下”，把一块坏棱从底层换到顶层：变成 3 上 1 下。'], ["U2", '顶层 3 块坏棱排成箭头，指向前；底层那块坏棱却在后。转半圈，让箭头指向后。'], ["M U M'", '底层坏棱在后，用 M U M′。4 块坏棱一次全翻好。']],
+  lr: [["M", '橙黄棱在顶层前面，红黄棱在底层后面。中间层往下拉：橙黄沉到底，红黄翻上来。'], ["U2 M", '红黄转到前面，也沉下去。现在两块都在底层，一前一后。'], ["U", '顶层拨一下，让四个角先站好位置。'], ["M2", '中间层转半圈，两块棱一起翻到顶层，一前一后。'], ["U'", '顶层拨回来：红黄去左边，橙黄去右边。左右两层全部完成。']],
+  l4: [["U2 M", '只剩中间一圈。顶层转半圈，中间层往下拉一格。'], ["U2 M", '再来一遍：顶层转半圈，中间层再拉一格。中心和棱一起回家。复原！']],
+};
+const ORDER = Object.keys(P);
+const flatP = k => P[k].map(s => s[0]).join(' ');
+const before = k => [SCR].concat(ORDER.slice(0, ORDER.indexOf(k)).map(flatP)).join(' ');
+const real = (k, label, focus, view) => ({ label, setup: before(k), segs: P[k], focus, view });
+
+const LESSONS = [
+  { chap: '入门', title: '不背公式，也能拧回来', body: `
+<p class="lead">大多数教程一上来就给一串公式，却不说为什么。这里反过来：先弄懂一个道理，再用它把魔方一步步拧回来。</p>
+<p>全程只需要会看、会想。弄懂以后，隔多少年都能自己重新推出来。</p>
+<ul><li>上面的魔方可以用手指拖动，换角度看。</li><li>一直按绿色按钮，就能把整个教程看完。它一次只演示一小段，演示前先告诉你要做什么。</li><li>想看得更慢，按「转一下」，一次只转一格。</li><li>想自己动手，用每课最下面的转动按钮。</li></ul>
+<p>现在按一下绿色的「播放」，看一个魔方是怎么被打乱的。</p>
+<small>内容改编自 Philo Li 的文章<a href="https://philoli.com/zh/blog/solve-rubiks-cube-without-formulas" target="_blank" rel="noopener">《如何不背公式解开魔方：小学生也能看懂》</a>，按 CC BY-NC-SA 4.0 许可使用。</small>`,
+    demos: [{ setup: '', speed: 170, quiet: true, segs: [[SCR, '随手转 20 下，就乱成这样。后面的实战课，就从这个状态把它拧回来。']] }] },
+
+  { chap: '入门', title: '魔方由 26 个小块组成', body: `
+<p>点上面的标签，看三种小块各在哪里。</p>
+<ul><li><b>中心块</b>，6 块，一种颜色。它们连在中轴上，互相的位置永远不变。所以黄色中心在哪一面，那一面最后就是黄色。</li><li><b>棱块</b>，12 块，两种颜色。</li><li><b>角块</b>，8 块，三种颜色。</li></ul>
+<p>棱永远是棱，角永远是角。复原魔方，就是让 12 块棱和 8 块角各回各家。</p>
+<p>这 20 块能摆出大约 4.3 × 10¹⁹ 种样子。每秒试 10 亿种，也要 1300 多年。乱试没有用，要有方法。</p>`,
+    demos: [{ label: '全部', setup: '' }, { label: '中心 6 块', setup: '', focus: kind(1) }, { label: '棱 12 块', setup: '', focus: kind(2) }, { label: '角 8 块', setup: '', focus: kind(3) }] },
+
+  { chap: '入门', title: '一个字母，转一层', free: true, body: `
+<p>魔方的转法用字母记。每个字母是一层的英文首字母。先按上面的按钮，每个都试一下。</p>
+<ul class="legend"><li style="--c:var(--cO)"><b>R</b>右层</li><li style="--c:var(--cR)"><b>L</b>左层</li><li style="--c:var(--cY)"><b>U</b>顶层</li><li style="--c:var(--cW)"><b>D</b>底层</li><li style="--c:var(--cG)"><b>F</b>正面</li><li style="--c:var(--cB)"><b>B</b>背面</li><li style="--c:var(--cN)"><b>M</b>中间层</li></ul>
+<ul><li>单独一个字母：正对着那一面看，顺时针转 90°。</li><li>带一撇，比如 <code>R'</code>：反方向转 90°。</li><li>带 2，比如 <code>U2</code>：转半圈。</li><li>中间层没有正对的面，单独记：<code>M</code> 往下拉，<code>M'</code> 往上推。</li></ul>
+<p>试一试：按 <code>R</code> 再按 <code>R'</code>，魔方回到原样。同一个按钮连按 4 次，也回到原样。</p>`,
+    demos: [{ setup: '' }] },
+
+  { chap: '入门', title: '先后顺序不能换', body: `
+<p>算术里，3 × 5 和 5 × 3 一样。魔方不是这样。</p>
+<p>切换上面两个演示：同样是 <code>R</code> 和 <code>U</code> 各转一次，先后不同，结果就不同。比一比顶面和右面。</p>
+<p>这就像穿袜子和穿鞋，顺序反了，结果不一样。</p>
+<p>正因为顺序换了结果会变，我们才有办法用一串转动只挪动几块，让别的块不动。下一课讲怎么做。</p>`,
+    demos: [
+      { label: '先 R 后 U', setup: '', segs: [["R", '先转右层。'], ["U", '再转顶层。记住现在的样子，然后切到另一个演示。']] },
+      { label: '先 U 后 R', setup: '', segs: [["U", '先转顶层。'], ["R", '再转右层。和刚才的结果不一样。']] }] },
+
+  { chap: '原理', title: '电梯四步：进、上、出、回', body: `
+<p class="goal">目标：只动想动的几块，其他块留在原位。</p>
+<p>想一想电梯怎么把人从 1 楼送到 3 楼：</p>
+<ol><li><b>进</b>：人走进电梯。</li><li><b>上</b>：电梯升到 3 楼。</li><li><b>出</b>：人走出电梯。</li><li><b>回</b>：电梯回到 1 楼。</li></ol>
+<p>电梯回到了原处，人却换了楼层。因为电梯回来的时候，人已经不在里面了。</p>
+<p>魔方上，这四步写成 <code>A B A' B'</code>，<code>A'</code> 就是把 A 倒着做。最顺手的一组是 <code>R U R' U'</code>。</p>
+<p>按绿色按钮看：做完以后，20 个会动的块里有 13 块留在原位，只有右上角附近 7 块换了地方。</p>
+<p>为什么不是 <code>A A' B B'</code>？刚转过去就转回来，等于什么都没做。要把“倒回去”错开一步，才会留下变化。</p>
+<p>再看第二个演示：同一组动作连做 6 遍，魔方回到原样。说明它只是让那几块绕圈换位。</p>`,
+    demos: [
+      { label: "R U R' U'", setup: '', segs: [["R", 'A：右层转开。'], ["U", 'B：顶层换一格。'], ["R'", 'A′：右层倒着转回来。'], ["U'", 'B′：顶层倒着转回来。大部分块没动，只有右上角几块换了位置。']] },
+      { label: '连做 6 遍', setup: '', speed: 230, segs: [[Array(6).fill("R U R' U'").join(' '), '同一组动作做 6 遍，所有块都回到原位。']], ends: 'solved' }] },
+
+  { chap: '原理', title: '核心动作：移开、插入、归位', body: `
+<p>把电梯四步用到魔方上，最常用的是三步：</p>
+<ol><li><b>移开</b>：把一层转开，让出位置。</li><li><b>插入</b>：把目标块转进去。</li><li><b>归位</b>：把刚才那一层转回来。</li></ol>
+<p>上面亮着的两块是一个角和一条棱，它们的家在右前。其他块先变灰，方便你盯住它们。按绿色按钮，看 <code>R U R'</code> 怎么把它们送回去。</p>
+<p>比电梯四步少了最后的“顶层倒回去”。魔方还很乱的时候，顶层本来就没拼好，这一步可以省。</p>
+<p>换一层转，就是它的变化：<code>U R U' R'</code>、<code>F R F' R'</code>、<code>M U M' U'</code>，思路都一样。</p>
+<p class="goal">移开、插入、归位。会了这三步，前两层就不用背任何东西。</p>`,
+    demos: [{ setup: "R U' R'", focus: pick('1,-1,1', '1,0,1'), ends: 'solved', intro: '亮着的角在顶层右前，棱在顶层后面。它们的家在右前的下两层。', segs: [["R", '移开：右层转上去。角块和棱在顶层碰头，右前的空位也被带到顶层。'], ["U", '插入：顶层一拨，这一对转到右层上面。'], ["R'", '归位：右层转回来，这一对落进右前。']] }] },
+
+  { chap: '实战', title: '摆好姿势，看清路线', body: `
+<p>从这一课开始，全程用同一个打乱。手边有魔方，就先拼好再照着转；没有，就看屏幕。</p>
+<pre>${SCR}</pre>
+<p><b>拿法固定</b>：黄顶、白底、绿前、蓝后、红左、橙右。全程不要整个翻转魔方。</p>
+<p><b>路线</b>叫桥式，分四步。点上面的标签，看每一步负责哪些块：</p>
+<ol><li>搭左桥：左面下两层的 1×2×3 一条。</li><li>搭右桥：右面同样的一条。</li><li>顶层四个角。</li><li>最后六块棱。</li></ol>
+<p>前两步靠观察，后两步各用一两组“电梯四步”。</p>`,
+    demos: [{ label: '打乱后', setup: SCR }, { label: '① 左桥', setup: '', focus: LB, view: VL }, { label: '② 右桥', setup: '', focus: RB }, { label: '③ 顶层四角', setup: '', focus: UC, view: VT }, { label: '④ 最后六棱', setup: '', focus: SIX, view: VM }] },
+
+  { chap: '实战', title: '第一步：搭左桥', body: `
+<p>左桥是红色中心下面和两边的 5 块：3 条棱，2 个角。上面的魔方里，亮着的是这一步要管的块，灰的先不用看。</p>
+<p>这一步没有固定走法，每个打乱都不同。方法只有一条：<b>找到目标块，转到目的地旁边，送进去。</b></p>
+<ol><li>先放白红棱。它是桥墩，白色朝下，红色朝左。</li><li>再放后半边：红蓝棱和红蓝白角。</li><li>最后放前半边：红绿棱和红绿白角。</li></ol>
+<p>小窍门：棱和角先在顶层凑成一对，再一起送进去，比一块一块放省事。</p>
+<p>上面三段是这个打乱的走法。看每一步在把哪块往哪里送，不用记字母。</p>`,
+    demos: [real('lb1', '① 白红棱', pick('-1,0,0', '-1,-1,0'), VL), real('lb2', '② 后半边', pick('-1,0,0', '-1,-1,0', '-1,0,-1', '-1,-1,-1'), VL), real('lb3', '③ 前半边', LB, VL)] },
+
+  { chap: '实战', title: '第二步：搭右桥', body: `
+<p>和左桥一样，把红色换成橙色。多一条规矩：<b>不能弄坏左桥。</b></p>
+<p>需要借道的时候，先把左桥转开，办完事马上转回来。这就是“移开、插入、归位”。</p>
+<p>第 ① 段正好是例子：<code>F</code> 把左桥前半边带走，<code>R'</code> 放好白橙棱，<code>F'</code> 把左桥送回家。</p>
+<p>第 ②③ 段长一些，但每一小段都是同一件事：把棱和角凑成一对，然后移开、插入、归位。</p>`,
+    demos: [real('rb1', '① 白橙棱', any(LB, pick('1,0,0', '1,-1,0'))), real('rb2', '② 后半边', any(LB, pick('1,0,0', '1,-1,0', '1,0,-1', '1,-1,-1'))), real('rb3', '③ 前半边', any(LB, RB))] },
+
+  { chap: '实战', title: '第三步（上）：四个角黄色朝上', body: `
+<p>桥搭好以后，只能用不破坏桥的动作。主角是<b>三角轮换</b>：</p>
+<pre>${A1}</pre>
+<p>效果：顶层左前角不动，另外三个角轮流换位，同时各自拧一下。其他块全都不动。</p>
+<p>它还是电梯四步：</p>
+<ul><li>A = <code>R U'</code>，把一个角送出去。</li><li>B = <code>L'</code>，左层动一下。</li><li>A′ = <code>U R'</code>，把 A 倒回去。</li><li>B′ = <code>U' L U</code>，把 B 倒回去，顺手把顶层摆正。</li></ul>
+<p><b>镜像版</b>把左右对调：<code>${A2}</code>。这次右前角不动。</p>
+<p><b>怎么用</b>：数一数顶层有几个角黄色朝上。</p>
+<ul><li>4 个：完成。</li><li>1 个：把它放到不动的位置（轮换放左前，镜像放右前），做一次。不行就再做一次。</li><li>0 个或 2 个：把一个黄色没朝上的角放到左前，做一次轮换，就会变成 1 个。</li></ul>`,
+    demos: [
+      { label: '原理：三角轮换', setup: '', focus: UC, view: VT, ends: 'cycle', segs: [["R U'", 'A：把右前的角送出去。'], ["L'", 'B：左层动一下。'], ["U R'", 'A′：把第一步倒着做回来。'], ["U' L U", 'B′：左层和顶层归位。左前角没动，另外三个角换了位置，其他块都没变。']] },
+      { label: '镜像版', setup: '', focus: UC, view: [30, -50], ends: 'cycle', segs: [["L' U", 'A：把左前的角送出去。'], ["R", 'B：右层动一下。'], ["U' L", 'A′：倒回去。'], ["U R' U'", 'B′：右层和顶层归位。这次右前角没动。']] },
+      real('co', '实战', any(LB, RB, UC), VT)] },
+
+  { chap: '实战', title: '第三步（下）：四个角对齐侧面', body: `
+<p>黄色都朝上了，但角的侧面颜色还没和两座桥对上。工具是<b>互换右边两个角</b>：</p>
+<pre>${JP}</pre>
+<p>效果：顶层右边前后两个角互换，黄色仍然朝上，桥不受影响。顶层有两条棱也会跟着互换，没关系，棱本来就还没拼。</p>
+<p><b>怎么用</b>：</p>
+<ul><li>转顶层，看能不能让相邻的两个角和桥对上颜色。能，就把它们放在左边，对右边两个做一次。</li><li>怎么转都只能对上一个，就随便做一次，再回到上一条。</li></ul>
+<p>它分两段看：前半段把一对方块搬到安全的地方，后半段用三角轮换的思路换角。照着做几遍，盯住右边两个角怎么走，手就记住了。</p>`,
+    demos: [
+      { label: '原理：换两个角', setup: '', focus: UC, view: VT, segs: [["R U2 R' U' R", '前半段：搬走一对方块，腾出位置。'], ["U2 L' U R' U' L", '后半段：换角并归位。右边前后两个角互换了，黄色仍然朝上。']] },
+      real('cp', '实战', any(LB, RB, UC), VT)] },
+
+  { chap: '实战', title: '第四步 ①：把坏棱翻好', body: `
+<p>只剩 6 块棱：顶层 4 块，底层前后 2 块。从现在起只转两层，<code>M</code> 和 <code>U</code>，桥和角不会坏。</p>
+<p><b>先分好坏。</b>先让白、黄中心回到上下。然后看每块棱上的白色或黄色贴纸：</p>
+<ul><li>朝上或朝下：<b>好棱</b>。</li><li>朝前后左右：<b>坏棱</b>。</li></ul>
+<p><b>翻棱动作</b>：<code>M' U M</code>，中间层上、顶层拨、中间层下。每做一次，坏棱的数量和位置就变一次。坏棱总是偶数块。</p>
+<p><b>目标形状是箭头</b>：顶层 3 块坏棱，底层 1 块。让箭头指向底层那块坏棱所在的一边，一次全翻好：</p>
+<ul><li>底层坏棱在前：<code>M' U M</code>。</li><li>底层坏棱在后：<code>M U M'</code>。</li></ul>
+<p>还没有箭头，就多做几次 <code>M' U M</code>，或用 <code>M' U2 M</code> 把顶层和底层的棱对调，直到凑出 3 上 1 下。</p>`,
+    demos: [
+      { label: '原理：箭头', setup: "M' U' M", focus: SIX, view: VM, ends: 'solved', intro: '顶层左、前、右 3 块棱的黄色朝着侧面，是坏棱，排成指向前的箭头。底层前面还有 1 块。', segs: [["M'", '中间层往上推：底层那块坏棱来到顶层。'], ["U", '顶层拨一格。'], ["M", '中间层拉回去。4 块坏棱全部翻好。']] },
+      real('eo', '实战', any(LB, RB, UC, SIX), VM)] },
+
+  { chap: '实战', title: '第四步 ②：左右两块棱', body: `
+<p>现在所有棱的白色、黄色都朝上或朝下了。接下来让<b>红黄棱</b>回到顶层左边，<b>橙黄棱</b>回到顶层右边。</p>
+<ol><li>把这两块都沉到底层，一前一后。上下搬运用 <code>M</code>，换前后用 <code>U2</code>。</li><li>转一下顶层，让角先站好位置。</li><li><code>M2</code>，两块一起翻到顶层。</li><li>转顶层，各回各家。</li></ol>
+<p>做完以后，左面和右面就全部拼好了。</p>`,
+    demos: [real('lr', '实战', any(LB, RB, UC, SIX), VM)] },
+
+  { chap: '实战', title: '第四步 ③：最后四块棱', body: `
+<p>只剩中间一圈：顶前、顶后、底前、底后 4 块棱，加上 4 个中心。</p>
+<p>只用两个动作：<code>M</code> 让中间一圈整体转一格，<code>U2</code> 让顶层前后两块对调。轮流做，4 块棱就能换成想要的顺序。</p>
+<ul><li>已经对了：完成。</li><li>差半圈：<code>M2</code>。</li><li>要换三块：<code>M' U2 M U2</code>。中间层上、顶层半圈、中间层下、顶层半圈。又是电梯四步。</li></ul>
+<p>小窍门：把白绿棱或白蓝棱转到它的家的正上方，再做一次对调。</p>`,
+    demos: [
+      { label: '原理：三棱换', setup: "U2 M' U2 M", focus: SIX, view: VM, ends: 'solved', intro: '顶前、顶后、底前三块棱互相占了位置，其他块都是好的。', segs: [["M'", '进：中间层往上推。'], ["U2", '上：顶层转半圈。'], ["M", '出：中间层拉回去。'], ["U2", '回：顶层转回来。三块棱各回各家。']] },
+      real('l4', '实战', null, VM)] },
+
+  { chap: '收尾', title: '复原了。小抄和练习场', free: true, scramble: true, body: `
+<p class="lead">你刚刚没背公式，拧回了一个魔方。</p>
+<p>回头看，所有动作都是同一个想法：<b>开门、办事、关门。</b>想明白了这一点，忘了也能自己重新推出来。</p>
+<p><b>小抄</b>（用来查，不用背）：</p>
+<ol><li>搭左右桥：靠观察。凑成一对，移开、插入、归位。</li><li>四个角黄色朝上：三角轮换 <code>${A1}</code>，镜像 <code>${A2}</code>。</li><li>四个角对齐侧面：<code>${JP}</code>，换右边两个角。</li><li>翻好坏棱：对齐中心，凑出箭头，<code>M' U M</code>。</li><li>左右两块棱：沉到底层，<code>M2</code> 翻上来，转顶层归位。</li><li>最后四块棱：<code>M' U2 M U2</code>，或 <code>M2</code>、<code>U2</code>。</li></ol>
+<p>上面是练习场。按「随机打乱」，自己试着搭一座桥。多练几次，新手进 90 秒不难。</p>
+<small>原文和作者的在线 3D 魔方：<a href="https://philoli.com/zh/blog/solve-rubiks-cube-without-formulas" target="_blank" rel="noopener">philoli.com 原文</a>、<a href="https://philoli.com/zh/projects/rubiks-cube/" target="_blank" rel="noopener">3D 魔方</a>。计时器：<a href="https://cstimer.net/" target="_blank" rel="noopener">csTimer</a>。本页改编自 Philo Li 的文章，按 CC BY-NC-SA 4.0 许可分享。</small>`,
+    demos: [{ setup: '' }] },
+];
+</script>
+
+<script>
+// ---------- View ----------
+const $ = id => document.getElementById(id);
+const UNIT = 60;
+const FACES = [[[1, 0, 0], 'rotateY(90deg)', 'O'], [[-1, 0, 0], 'rotateY(-90deg)', 'R'], [[0, 1, 0], 'rotateX(90deg)', 'Y'], [[0, -1, 0], 'rotateX(-90deg)', 'W'], [[0, 0, 1], '', 'G'], [[0, 0, -1], 'rotateY(180deg)', 'B']];
+const FACE_COL = { R: 'O', L: 'R', U: 'Y', D: 'W', F: 'G', B: 'B', M: 'N' };
+const DESC = { R: '右层往上推', "R'": '右层往下拉', L: '左层往下拉', "L'": '左层往上推', U: '顶层往左拨', "U'": '顶层往右拨', D: '底层往右拨', "D'": '底层往左拨', F: '正面顺时针转', "F'": '正面逆时针转', B: '背面顺时针转（从背后看）', "B'": '背面逆时针转（从背后看）', M: '中间层往下拉', "M'": '中间层往上推' };
+const LAYER = { R: '右层', L: '左层', U: '顶层', D: '底层', F: '正面', B: '背面', M: '中间层' };
+const ICON = {
+  play: '<svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.2v11.6l9.6-5.8z"/></svg>',
+  pause: '<svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 2.5h3v11h-3zM9.5 2.5h3v11h-3z"/></svg>',
+  again: '<svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3a5 5 0 1 0 4.9 6h-1.8A3.3 3.3 0 1 1 8 4.7c.8 0 1.6.3 2.2.8L8.4 7.3H13V2.7l-1.6 1.6A5 5 0 0 0 8 3z"/></svg>',
+};
+const name = mv => mv.f + (mv.n === 2 ? '2' : mv.n < 0 ? "'" : '');
+const desc = mv => mv.n === 2 ? LAYER[mv.f] + '转半圈' : DESC[name(mv)];
+const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+const scene = $('scene'), stage = $('stage');
+let cs = newCube();
+const nodes = cs.map(c => {
+  const d = document.createElement('div');
+  d.className = 'cubie';
+  for (const [dir, tf, col] of FACES) {
+    const f = document.createElement('div');
+    f.className = 'f';
+    f.style.transform = `${tf} translateZ(${UNIT / 2}px)`;
+    const axis = dir.findIndex(v => v);
+    if (c.home[axis] === dir[axis]) {
+      const s = document.createElement('i');
+      s.style.setProperty('--c', `var(--c${col})`);
+      f.appendChild(s);
+    }
+    d.appendChild(f);
+  }
+  scene.appendChild(d);
+  return d;
+});
+
+function rotF(v, axis, a) {
+  const [x, y, z] = v, c = Math.cos(a), s = Math.sin(a);
+  if (axis === 0) return [x, y * c - z * s, y * s + z * c];
+  if (axis === 1) return [x * c + z * s, y, -x * s + z * c];
+  return [x * c - y * s, x * s + y * c, z];
+}
+// Cube space has y up, CSS has y down: flip y on both sides of the matrix.
+function place(i, m, p) {
+  const [a, b, c] = m;
+  nodes[i].style.transform = `matrix3d(${a[0]},${-a[1]},${a[2]},0,${-b[0]},${b[1]},${-b[2]},0,${c[0]},${-c[1]},${c[2]},0,${p[0] * UNIT},${-p[1] * UNIT},${p[2] * UNIT},1)`;
+}
+function paint() { cs.forEach((c, i) => place(i, c.m, c.pos)); }
+
+let gen = 0;
+function animate(mv, dur) {
+  const [axis, layer, dir] = MOVES[mv.f];
+  const ids = cs.map((c, i) => c.pos[axis] === layer ? i : -1).filter(i => i >= 0);
+  const total = dir * mv.n * Math.PI / 2, mine = gen;
+  return new Promise(done => {
+    if (still || !dur) { turn(cs, mv); paint(); return done(true); }
+    const t0 = performance.now();
+    requestAnimationFrame(function frame(now) {
+      if (mine !== gen) return done(false);
+      const k = Math.min(1, Math.max(0, (now - t0) / dur));
+      if (k === 1) { turn(cs, mv); paint(); return done(true); }
+      const a = total * (k < .5 ? 2 * k * k : 1 - 2 * (1 - k) * (1 - k));
+      for (const i of ids) place(i, cs[i].m.map(col => rotF(col, axis, a)), rotF(cs[i].pos, axis, a));
+      requestAnimationFrame(frame);
+    });
+  });
+}
+
+let yaw = V0[0], pitch = V0[1], scale = 1;
+function view() { scene.style.transform = `scale(${scale}) rotateX(${pitch}deg) rotateY(${yaw}deg)`; }
+function fit() {
+  const r = stage.getBoundingClientRect();
+  scale = Math.max(.3, Math.min(r.width, r.height * 1.05) / 400);
+  stage.style.perspective = `${Math.round(1000 * scale)}px`;
+  view();
+}
+new ResizeObserver(fit).observe(stage);
+let drag = null;
+stage.addEventListener('pointerdown', e => {
+  if (e.target.closest('button')) return;
+  drag = { x: e.clientX, y: e.clientY };
+  stage.setPointerCapture(e.pointerId);
+  scene.style.transition = 'none';
+});
+stage.addEventListener('pointermove', e => {
+  if (!drag) return;
+  yaw += (e.clientX - drag.x) * .5;
+  pitch = Math.max(-85, Math.min(85, pitch - (e.clientY - drag.y) * .5));
+  drag = { x: e.clientX, y: e.clientY };
+  view();
+});
+const drop = () => { drag = null; scene.style.transition = ''; };
+stage.addEventListener('pointerup', drop);
+stage.addEventListener('pointercancel', drop);
+
+// ---------- Player ----------
+let L = 0, D = 0, flat = [], idx = 0, dirty = false, playing = false, busy = false;
+const demo = () => LESSONS[L].demos[D];
+const cap = (html, win) => { $('cap').innerHTML = html; $('cap').classList.toggle('win', !!win); };
+const showMove = mv => cap(`<b>${name(mv)}</b><span>${desc(mv)}</span>`);
+
+function reset() {
+  gen++; playing = false; busy = false; idx = 0; dirty = false;
+  const d = demo();
+  cs = run(newCube(), d.setup || '');
+  cs.forEach((c, i) => nodes[i].classList.toggle('dim', !!d.focus && !d.focus(c.home)));
+  paint();
+  cap('<span>拖动魔方，可以换角度看</span>');
+  sync();
+}
+// What the green button does now. It always means "go on".
+function onward() {
+  if (playing) return 'pause';
+  if (flat.length && (dirty || idx < flat.length)) return 'play';
+  if (D < LESSONS[L].demos.length - 1) return 'tab';
+  if (L < LESSONS.length - 1) return 'lesson';
+  return flat.length ? 'again' : 'none';
+}
+function sync() {
+  const d = demo(), les = LESSONS[L], end = idx === flat.length, kind = onward(), solo = !flat.length;
+  $('chips').querySelectorAll('.chip').forEach((c, i) => { c.classList.toggle('done', i < idx); c.classList.remove('cur'); });
+  const seg = flat.length ? flat[Math.min(idx, flat.length - 1)].si : -1;
+  $('note').textContent = dirty ? '你自己转过了。按绿色按钮，从这一段的开头重新看。' : seg < 0 ? (d.intro || '') : (idx === 0 && d.intro ? d.intro + ' ' : '') + d.segs[seg][1];
+  [...$('chips').children].forEach((g, i) => g.classList.toggle('now', i === seg && !end && !dirty));
+  $('ctrl').hidden = kind === 'none';
+  $('ctrl').classList.toggle('solo', solo);
+  $('bPlay').innerHTML = {
+    pause: ICON.pause + '暂停',
+    play: ICON.play + (idx && !dirty ? '继续' : '播放'),
+    tab: ICON.play + (solo ? '下一个：' + (les.demos[D + 1] || {}).label : '下一段'),
+    lesson: ICON.play + (solo ? '下一课：' + (LESSONS[L + 1] || {}).title : '下一课'),
+    again: ICON.again + '再看一遍',
+    none: '',
+  }[kind];
+  $('bBack').disabled = !idx || dirty;
+  $('bStep').disabled = end || dirty;
+  $('bReset').disabled = !idx && !dirty;
+  $('deck').hidden = $('tabs').hidden && $('chips').hidden && $('note').hidden && $('ctrl').hidden;
+}
+async function locked(fn) {
+  if (busy) return;
+  const mine = gen;
+  busy = true;
+  try { await fn(); } finally { if (mine === gen) { busy = false; sync(); } }
+}
+async function forward() {
+  if (idx >= flat.length) return false;
+  const mv = flat[idx];
+  showMove(mv);
+  $('chips').querySelectorAll('.chip')[idx].classList.add('cur');
+  if (!await animate(mv, demo().speed || (mv.n === 2 ? 620 : 460))) return false;
+  idx++;
+  sync();
+  return true;
+}
+const pause = ms => new Promise(r => setTimeout(r, still ? 500 : ms));
+function play() {
+  const kind = onward();
+  if (kind === 'pause') { playing = false; sync(); return; }
+  if (busy || kind === 'none') return;
+  if (kind === 'tab') return open(L, D + 1, true);
+  if (kind === 'lesson') return open(L + 1);
+  if (dirty || idx === flat.length) reset();
+  locked(async () => {
+    const mine = gen, si = flat[idx].si;
+    playing = true; sync();
+    while (playing && mine === gen && await forward() && idx < flat.length && flat[idx].si === si) await pause(demo().speed ? 30 : 160);
+    if (mine === gen) playing = false;
+  });
+}
+const step = () => locked(forward);
+const back = () => locked(async () => {
+  if (!idx) return;
+  const mv = flat[idx - 1], inv = { f: mv.f, n: mv.n === 2 ? 2 : -mv.n };
+  showMove(inv);
+  if (await animate(inv, 360)) idx--;
+});
+const manual = mv => locked(async () => {
+  if (flat.length) dirty = true;
+  showMove(mv);
+  if (await animate(mv, 260) && LESSONS[L].scramble && cs.every(home)) cap('复原了！', true);
+});
+const shuffle = () => locked(async () => {
+  cap('<span>打乱中</span>');
+  let last = '';
+  for (let i = 0; i < 20; i++) {
+    let f;
+    do f = 'RLUDFB'[Math.random() * 6 | 0]; while (f === last);
+    last = f;
+    if (!await animate({ f, n: [1, -1, 2][Math.random() * 3 | 0] }, 110)) return;
+  }
+  cap('<span>打乱好了，开始吧</span>');
+});
+
+// ---------- Page ----------
+function chip(mv) { return `<b class="chip" style="--c:var(--c${FACE_COL[mv.f]})">${name(mv)}</b>`; }
+function open(li, di = 0, keepText) {
+  L = li; D = di;
+  const les = LESSONS[L], d = demo();
+  flat = [];
+  (d.segs || []).forEach(([m], si) => parse(m).forEach(mv => flat.push({ ...mv, si })));
+  $('count').textContent = `${L + 1} / ${LESSONS.length}`;
+  $('chap').textContent = `${les.chap} · ${les.title}`;
+  $('barFill').style.width = `${(L + 1) / LESSONS.length * 100}%`;
+  $('tabs').hidden = les.demos.length < 2;
+  $('tabs').innerHTML = les.demos.map((x, i) => `<button type="button" role="tab" aria-selected="${i === D}" data-i="${i}">${x.label}</button>`).join('');
+  $('chips').hidden = !flat.length || !!d.quiet;
+  $('note').hidden = !flat.length && !d.intro;
+  $('chips').innerHTML = (d.segs || []).map(([m]) => `<span>${parse(m).map(chip).join('')}</span>`).join('');
+  if (!keepText) {
+    const key = q => f => `<button type="button" data-m="${f}${q}" style="--c:var(--c${FACE_COL[f]})">${f}${q}</button>`;
+    const keys = [...'RLUDFBM'].map(key('')).join('') + [...'RLUDFBM'].map(key("'")).join('');
+    const pad = `<section class="pad${les.free ? ' first' : ''}"><h2>${les.free ? '自己转：按一下，转一层' : '自己动手转一转'}</h2><div class="keys">${keys}</div><div class="padrow">${les.scramble ? '<button type="button" data-act="shuffle">随机打乱</button>' : ''}<button type="button" data-act="reset">${les.scramble ? '回到拼好的样子' : '回到这一课的开头'}</button></div></section>`;
+    const more = L < LESSONS.length - 1 ? `<button type="button" class="onward" data-act="next">下一课：${LESSONS[L + 1].title}</button>` : '';
+    $('panel').innerHTML = `<h1>${les.title}</h1>` + (les.free ? pad + les.body : les.body + pad) + more;
+    $('panel').scrollTop = 0;
+  }
+  $('prev').disabled = L === 0;
+  $('next').disabled = L === LESSONS.length - 1;
+  [yaw, pitch] = d.view || V0;
+  view();
+  reset();
+  try { localStorage.setItem('cube-lesson', L); } catch (e) {}
+}
+
+$('bPlay').onclick = play;
+$('bStep').onclick = step;
+$('bBack').onclick = back;
+$('bReset').onclick = reset;
+$('viewBtn').onclick = () => { [yaw, pitch] = demo().view || V0; view(); };
+$('prev').onclick = () => open(L - 1);
+$('next').onclick = () => open(L + 1);
+$('tabs').onclick = e => { const b = e.target.closest('button'); if (b) open(L, +b.dataset.i, true); };
+$('panel').onclick = e => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.dataset.m) manual(parse(b.dataset.m)[0]);
+  else if (b.dataset.act === 'shuffle') shuffle();
+  else if (b.dataset.act === 'reset') reset();
+  else if (b.dataset.act === 'next') open(L + 1);
+};
+$('tocBtn').onclick = () => {
+  let html = '<header><h2>目录</h2><button class="ghost" type="button" data-close>关闭</button></header>', chapter = '';
+  LESSONS.forEach((les, i) => {
+    if (les.chap !== chapter) { html += `${chapter ? '</ol>' : ''}<h3>${les.chap}</h3><ol>`; chapter = les.chap; }
+    html += `<li><button type="button" data-go="${i}" aria-current="${i === L}"><b>${String(i + 1).padStart(2, '0')}</b>${les.title}</button></li>`;
+  });
+  $('toc').innerHTML = html + '</ol>';
+  $('toc').hidden = false;
+};
+$('toc').onclick = e => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  $('toc').hidden = true;
+  if (b.dataset.go) open(+b.dataset.go);
+};
+document.addEventListener('keydown', e => {
+  if (e.target.closest('button, a') || !$('toc').hidden || !flat.length) return;
+  if (e.key === ' ') { e.preventDefault(); play(); }
+  else if (e.key === 'ArrowRight') step();
+  else if (e.key === 'ArrowLeft') back();
+});
+
+let start = 0;
+try { start = Math.min(LESSONS.length - 1, Math.max(0, +localStorage.getItem('cube-lesson') || 0)); } catch (e) {}
+fit();
+open(start);
+</script>
+</body>
+</html>
